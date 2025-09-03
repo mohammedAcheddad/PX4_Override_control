@@ -4,7 +4,8 @@
 #include <px4_msgs/msg/vehicle_command.hpp>
 #include <px4_msgs/msg/vehicle_local_position.hpp>
 #include <px4_msgs/msg/vehicle_status.hpp>
-#include <px4_msgs/msg/actuator_controls.hpp>
+#include <px4_msgs/msg/vehicle_torque_setpoint.hpp>
+#include <px4_msgs/msg/vehicle_thrust_setpoint.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -36,8 +37,8 @@ public:
       "/fmu/in/offboard_control_mode", qos);
     cmd_pub_ = create_publisher<px4_msgs::msg::VehicleCommand>(
       "/fmu/in/vehicle_command", qos);
-    act_pub_ = create_publisher<px4_msgs::msg::ActuatorControls>(
-      "/fmu/in/actuator_controls_0", qos);
+    torque_pub_ = create_publisher<px4_msgs::msg::VehicleTorqueSetpoint>("/fmu/in/vehicle_torque_setpoint", qos);
+    thrust_pub_ = create_publisher<px4_msgs::msg::VehicleThrustSetpoint>("/fmu/in/vehicle_thrust_setpoint", qos);
 
     // Subscribers
     pos_sub_ = create_subscription<px4_msgs::msg::VehicleLocalPosition>(
@@ -110,7 +111,7 @@ private:
     double U3 = Jy_ * ( -k_theta1_ * e_th  - k_theta2_ * e_th_d );
     double U4 = Jz_ * ( -k_psi1_ * e_psi   - k_psi2_ * e_psi_d );
 
-    publish_actuator(U2, U3, U4, U1_norm);
+    publish_setpoints(U2, U3, U4, U1_norm);
 
     if (counter_ < 20) {
       ++counter_;
@@ -152,18 +153,28 @@ private:
     }
   }
 
-  void publish_actuator(double U2, double U3, double U4, double U1)
+  void publish_setpoints(double U2, double U3, double U4, double U1_norm)
   {
-    px4_msgs::msg::ActuatorControls msg{};
-    msg.control = {U2, U3, U4, U1, 0.0, 0.0, 0.0, 0.0};
-    msg.timestamp = this->now().nanoseconds() / 1000;
-    act_pub_->publish(msg);
+    px4_msgs::msg::VehicleTorqueSetpoint torque{};
+    torque.timestamp = this->now().nanoseconds() / 1000;
+    torque.xyz[0] = U2;  // roll torque (Nm)
+    torque.xyz[1] = U3;  // pitch torque (Nm)
+    torque.xyz[2] = U4;  // yaw torque (Nm)
+    torque_pub_->publish(torque);
+
+    px4_msgs::msg::VehicleThrustSetpoint thrust{};
+    thrust.timestamp = this->now().nanoseconds() / 1000;
+    thrust.xyz[0] = 0.0f;
+    thrust.xyz[1] = 0.0f;
+    thrust.xyz[2] = -static_cast<float>(U1_norm);  // NED: thrust along -Z (normalized 0..1)
+    thrust_pub_->publish(thrust);
   }
 
   // Publishers / Subscribers
   rclcpp::Publisher<px4_msgs::msg::OffboardControlMode>::SharedPtr ocm_pub_;
   rclcpp::Publisher<px4_msgs::msg::VehicleCommand>::SharedPtr      cmd_pub_;
-  rclcpp::Publisher<px4_msgs::msg::ActuatorControls>::SharedPtr    act_pub_;
+  rclcpp::Publisher<px4_msgs::msg::VehicleTorqueSetpoint>::SharedPtr torque_pub_;
+  rclcpp::Publisher<px4_msgs::msg::VehicleThrustSetpoint>::SharedPtr thrust_pub_;
   rclcpp::Subscription<px4_msgs::msg::VehicleLocalPosition>::SharedPtr pos_sub_;
   rclcpp::Subscription<px4_msgs::msg::VehicleStatus>::SharedPtr         stat_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
